@@ -3,86 +3,75 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Schema Mapper</title>
+<title>CSV Column Mapper</title>
 <link rel="stylesheet" href="assets/styles.css">
 </head>
 <body>
-<header class="topbar">
-  <h1>Schema Mapper</h1>
-  <p class="tagline">Paste a target schema and a source CSV, drag source columns onto target columns, preview, validate, and export.</p>
+<header>
+  <h1>CSV Column Mapper</h1>
+  <p class="sub">Paste a target schema and a source CSV, drag source columns onto target columns, preview, and export.</p>
 </header>
 
 <main>
-  <section class="panel" id="inputs-panel">
-    <h2>1. Inputs</h2>
-    <div class="grid-2">
-      <div class="field">
-        <label for="schema-input">Target schema <span class="hint">(one column per line: <code>name</code> or <code>name:type</code> or <code>name:type:required</code>)</span></label>
-        <textarea id="schema-input" spellcheck="false" placeholder="id:int:required
+  <section class="panel">
+    <h2>1. Target schema</h2>
+    <p class="hint">One column per line. Format: <code>name</code> or <code>name:type</code> or <code>name:type:required</code>. Types: string, number, integer, boolean, date. Append <code>:required</code> to mark required.</p>
+    <textarea id="schemaInput" spellcheck="false" placeholder="id:integer:required
 full_name:string:required
 email:string
+age:integer
 signup_date:date"></textarea>
-      </div>
-      <div class="field">
-        <label for="csv-input">Source CSV <span class="hint">(paste, or upload below)</span></label>
-        <textarea id="csv-input" spellcheck="false" placeholder="user_id,name,mail,joined
-1,Ada Lovelace,ada@example.com,2023-01-04"></textarea>
-        <div class="row">
-          <input type="file" id="csv-file" accept=".csv,text/csv">
-          <button type="button" id="load-sample" class="secondary">Load sample</button>
-        </div>
-      </div>
-    </div>
     <div class="row">
-      <button type="button" id="parse-btn">Parse inputs</button>
-      <span id="parse-status" class="status" role="status"></span>
+      <button id="parseSchemaBtn" type="button">Parse schema</button>
+      <span id="schemaStatus" class="status"></span>
     </div>
   </section>
 
-  <section class="panel" id="mapping-panel" hidden>
-    <h2>2. Map columns</h2>
-    <p class="hint">Drag a source column onto a target column. Click a mapped target to unmap it. Type hints are checked against the source values.</p>
-    <div class="mapping-grid">
-      <div class="mapping-col">
+  <section class="panel">
+    <h2>2. Source CSV</h2>
+    <div class="row">
+      <input type="file" id="csvFile" accept=".csv,text/csv">
+      <span class="hint">or paste below</span>
+    </div>
+    <textarea id="csvInput" spellcheck="false" placeholder="id,full_name,email,age,signup_date
+1,Ada Lovelace,ada@example.com,36,2020-01-05"></textarea>
+    <div class="row">
+      <button id="parseCsvBtn" type="button">Parse CSV</button>
+      <span id="csvStatus" class="status"></span>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>3. Mapping</h2>
+    <p class="hint">Drag a source column onto a target column. Click a mapped target to clear it. Unmapped required columns are flagged.</p>
+    <div class="mapping">
+      <div class="col">
         <h3>Source columns</h3>
-        <ul id="source-list" class="chip-list"></ul>
+        <ul id="sourceList" class="list"></ul>
       </div>
-      <div class="mapping-col">
+      <div class="col">
         <h3>Target columns</h3>
-        <ul id="target-list" class="target-list"></ul>
+        <ul id="targetList" class="list"></ul>
       </div>
     </div>
     <div class="row">
-      <button type="button" id="auto-map" class="secondary">Auto-map by name</button>
-      <button type="button" id="clear-map" class="secondary">Clear mapping</button>
+      <button id="autoMapBtn" type="button">Auto-map by name</button>
+      <button id="clearMapBtn" type="button">Clear mapping</button>
+      <button id="saveProfileBtn" type="button">Download mapping profile</button>
+      <input type="file" id="profileFile" accept=".json,application/json">
     </div>
+    <div id="issues" class="issues"></div>
   </section>
 
-  <section class="panel" id="preview-panel" hidden>
-    <h2>3. Preview &amp; validation</h2>
-    <div id="issues" class="issues" role="status"></div>
-    <div class="table-wrap">
-      <table id="preview-table">
-        <thead></thead>
-        <tbody></tbody>
-      </table>
-    </div>
-  </section>
-
-  <section class="panel" id="export-panel" hidden>
-    <h2>4. Export</h2>
+  <section class="panel">
+    <h2>4. Preview &amp; export</h2>
     <div class="row">
-      <button type="button" id="export-csv">Download remapped CSV</button>
-      <button type="button" id="export-profile">Download mapping profile (JSON)</button>
-      <label class="file-btn">Load mapping profile<input type="file" id="profile-file" accept=".json,application/json"></label>
+      <button id="previewBtn" type="button">Refresh preview</button>
+      <button id="exportCsvBtn" type="button">Download remapped CSV</button>
     </div>
-    <p class="hint">The mapping profile stores target-to-source column names so you can reuse it on the next file.</p>
+    <div id="previewWrap" class="preview-wrap"></div>
   </section>
 </main>
-
-<footer class="foot">
-  <p>Runs entirely in your browser. Nothing is uploaded.</p>
-</footer>
 
 <script src="assets/logic.js"></script>
 <script src="assets/app.js"></script>
