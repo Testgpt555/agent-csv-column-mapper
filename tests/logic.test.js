@@ -1,7 +1,6 @@
-"use strict";
-
-var assert = require("assert");
-var L = require("../assets/logic.js");
+'use strict';
+var assert = require('assert');
+var L = require('../assets/logic.js');
 
 var checks = 0;
 function ok(cond, msg) {
@@ -13,103 +12,74 @@ function eq(a, b, msg) {
   checks++;
 }
 
-// --- parseCsv ---
-var csv = L.parseCsv('a,b,c\n1,2,3\n4,"5,6",7\n');
-eq(csv.headers, ["a", "b", "c"], "csv headers");
-eq(csv.rows.length, 2, "csv row count");
-eq(csv.rows[1][1], "5,6", "quoted comma preserved");
+// parseSchema
+var s = L.parseSchema('id:integer:required\nfull_name:string\nemail\n# comment\nbad:weird');
+eq(s.columns.length, 4, 'schema column count');
+eq(s.columns[0], { name: 'id', type: 'integer', required: true }, 'schema first column');
+eq(s.columns[2], { name: 'email', type: 'string', required: false }, 'schema default type');
+ok(s.errors.length === 1, 'schema unknown type error');
 
-var csv2 = L.parseCsv('x,y\n"he said ""hi""",2\n');
-eq(csv2.rows[0][0], 'he said "hi"', "escaped quotes");
+// parseCsv with quotes and embedded commas
+var c = L.parseCsv('a,b,c\n1,"x,y","he said ""hi"""\n2,3,4');
+eq(c.header, ['a', 'b', 'c'], 'csv header');
+eq(c.rows.length, 2, 'csv row count');
+eq(c.rows[0][1], 'x,y', 'csv quoted comma');
+eq(c.rows[0][2], 'he said "hi"', 'csv escaped quotes');
 
-var csv3 = L.parseCsv('');
-eq(csv3.headers, [], "empty csv headers");
-eq(csv3.rows, [], "empty csv rows");
+// coerce
+ok(L.coerce('42', 'integer').ok, 'integer ok');
+ok(!L.coerce('4.2', 'integer').ok, 'integer rejects decimal');
+ok(L.coerce('4.2', 'number').ok, 'number ok');
+ok(!L.coerce('abc', 'number').ok, 'number rejects text');
+ok(L.coerce('yes', 'boolean').value === 'true', 'boolean yes');
+ok(!L.coerce('maybe', 'boolean').ok, 'boolean rejects maybe');
+ok(L.coerce('2020-01-05', 'date').ok, 'date ok');
+ok(!L.coerce('2020/01/05', 'date').ok, 'date rejects slash');
+ok(L.coerce('', 'integer').ok, 'empty coerces ok');
 
-// --- parseSchema ---
-var schema = L.parseSchema("id:int:required\nname:string\nemail\njoined:date:required\n# comment\n");
-eq(schema.columns.length, 4, "schema column count");
-eq(schema.columns[0], { name: "id", type: "int", required: true }, "schema id col");
-eq(schema.columns[1], { name: "name", type: "string", required: false }, "schema name col");
-eq(schema.columns[2], { name: "email", type: "string", required: false }, "schema default type");
-eq(schema.columns[3], { name: "joined", type: "date", required: true }, "schema date col");
-eq(schema.errors, [], "schema no errors");
-
-var schemaBad = L.parseSchema("a:weird\n");
-eq(schemaBad.columns[0].type, "string", "unknown type falls back to string");
-ok(schemaBad.errors.length === 1, "unknown type reported");
-
-// --- normalizeType ---
-eq(L.normalizeType("INTEGER"), "int", "normalize integer");
-eq(L.normalizeType("Number"), "float", "normalize number");
-eq(L.normalizeType("boolean"), "bool", "normalize boolean");
-eq(L.normalizeType(""), "string", "normalize empty");
-
-// --- valueMatchesType ---
-ok(L.valueMatchesType("42", "int"), "int ok");
-ok(!L.valueMatchesType("4.2", "int"), "int rejects float");
-ok(L.valueMatchesType("4.2", "float"), "float ok");
-ok(L.valueMatchesType("true", "bool"), "bool ok");
-ok(!L.valueMatchesType("maybe", "bool"), "bool rejects maybe");
-ok(L.valueMatchesType("2023-01-04", "date"), "date ok");
-ok(!L.valueMatchesType("2023-13-40", "date"), "date rejects invalid");
-ok(L.valueMatchesType("", "int"), "blank allowed");
-ok(L.valueMatchesType("anything", "string"), "string always ok");
-
-// --- autoMap ---
+// autoMap
 var targets = [
-  { name: "id", type: "int", required: true },
-  { name: "full_name", type: "string", required: true },
-  { name: "email", type: "string", required: false }
+  { name: 'id', type: 'integer', required: true },
+  { name: 'full_name', type: 'string', required: true },
+  { name: 'email', type: 'string', required: false }
 ];
-var headers = ["user_id", "name", "mail"];
-var auto = L.autoMap(targets, headers);
-eq(auto.id, "user_id", "auto id");
-eq(auto.full_name, "name", "auto full_name");
-eq(auto.email, "mail", "auto email");
+var header = ['ID', 'Full Name', 'Email', 'extra'];
+var am = L.autoMap(targets, header);
+eq(am.id, 'ID', 'automap id');
+eq(am.full_name, 'Full Name', 'automap normalized');
+eq(am.email, 'Email', 'automap email');
 
-// --- validateMapping ---
-var rows = [["1", "Ada", "ada@example.com"], ["2", "Grace", "grace@example.com"]];
-var goodMap = { id: "user_id", full_name: "name", email: "mail" };
-var issues = L.validateMapping(targets, headers, goodMap, rows);
-eq(issues.length, 0, "good mapping has no issues");
+// validateMapping
+var v = L.validateMapping(targets, header, { id: 'ID' });
+eq(v.unmappedRequired, ['full_name'], 'unmapped required');
+ok(v.issues.some(function (i) { return i.level === 'err'; }), 'has error issue');
+var v2 = L.validateMapping(targets, header, { id: 'ID', full_name: 'Full Name', email: 'Email' });
+eq(v2.unmappedRequired, [], 'all mapped');
 
-var missing = L.validateMapping(targets, headers, { id: "user_id" }, rows);
-ok(missing.some(function (i) { return i.level === "err" && i.target === "full_name"; }), "missing required flagged");
-ok(missing.some(function (i) { return i.level === "warn" && i.target === "email"; }), "missing optional warned");
+// transform + type errors
+var rows = [['1', 'Ada', 'ada@x.com'], ['2', 'Bob', 'bob@x.com']];
+var tr = L.transform(targets, header, { id: 'ID', full_name: 'Full Name', email: 'Email' }, rows);
+eq(tr.header, ['id', 'full_name', 'email'], 'transform header');
+eq(tr.rows[0], ['1', 'Ada', 'ada@x.com'], 'transform row');
+eq(tr.typeErrors.length, 0, 'no type errors');
+var badRows = [['x', 'Ada', '']];
+var tr2 = L.transform(targets, header, { id: 'ID', full_name: 'Full Name' }, badRows);
+eq(tr2.typeErrors.length, 1, 'one type error');
+eq(tr2.typeErrors[0].column, 'id', 'type error column');
+eq(tr2.rows[0][2], '', 'unmapped optional empty');
 
-var badTypeRows = [["abc", "Ada", "ada@example.com"]];
-var typeIssues = L.validateMapping(targets, headers, goodMap, badTypeRows);
-ok(typeIssues.some(function (i) { return i.level === "err" && i.target === "id"; }), "type mismatch flagged");
+// toCsv quoting
+var csv = L.toCsv(['a', 'b'], [['x,y', 'z"q']]);
+ok(csv.indexOf('"x,y"') !== -1, 'toCsv quotes comma');
+ok(csv.indexOf('"z""q"') !== -1, 'toCsv escapes quote');
 
-var dupIssues = L.validateMapping(targets, headers, { id: "user_id", full_name: "user_id", email: "mail" }, rows);
-ok(dupIssues.some(function (i) { return i.level === "warn" && /more than one/.test(i.message); }), "duplicate source warned");
+// profile round-trip
+var prof = L.buildProfile(targets, { id: 'ID' });
+eq(prof.version, 1, 'profile version');
+var parsed = L.parseProfile(JSON.stringify(prof));
+ok(parsed.error === null, 'profile parses');
+eq(parsed.profile.mapping.id, 'ID', 'profile mapping preserved');
+var badProf = L.parseProfile('{not json');
+ok(badProf.error !== null, 'bad profile errors');
 
-// --- buildOutput ---
-var out = L.buildOutput(targets, headers, goodMap, rows);
-eq(out.headers, ["id", "full_name", "email"], "output headers");
-eq(out.rows[0], ["1", "Ada", "ada@example.com"], "output row 0");
-eq(out.rows[1], ["2", "Grace", "grace@example.com"], "output row 1");
-
-var partial = L.buildOutput(targets, headers, { id: "user_id" }, rows);
-eq(partial.rows[0], ["1", "", ""], "unmapped targets blank");
-
-// --- toCsv ---
-var text = L.toCsv(["a", "b"], [["1", "x,y"], ["2", 'q"z']]);
-ok(text.indexOf('"x,y"') !== -1, "csv escapes comma");
-ok(text.indexOf('"q""z"') !== -1, "csv escapes quote");
-ok(/\r\n$/.test(text), "csv ends with CRLF");
-
-// --- profile round trip ---
-var profile = L.buildProfile(targets, goodMap);
-eq(profile.kind, "schema-mapper-profile", "profile kind");
-eq(profile.mapping, goodMap, "profile mapping");
-eq(profile.targets.length, 3, "profile targets");
-
-var applied = L.applyProfile(profile, targets, headers);
-eq(applied, goodMap, "profile round trip");
-
-var appliedMissing = L.applyProfile({ mapping: { id: "nope", email: "mail" } }, targets, headers);
-eq(appliedMissing, { email: "mail" }, "profile drops unknown source");
-
-console.log("ok - " + checks + " checks passed");
+console.log('ok - ' + checks + ' checks passed');
