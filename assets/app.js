@@ -1,221 +1,27 @@
+/* UI wiring for CSV Column Mapper. All arithmetic lives in logic.js. */
 (function () {
-  "use strict";
-  var L = window.SchemaMapperLogic;
+  'use strict';
+  var L = window.CsvMapperLogic;
 
   var state = {
     targetColumns: [],
-    sourceHeaders: [],
+    sourceHeader: [],
     sourceRows: [],
-    mapping: {}
+    mapping: {},
+    lastPreview: null
   };
 
-  var $ = function (id) { return document.getElementById(id); };
+  function $(id) { return document.getElementById(id); }
 
-  function setStatus(el, text, kind) {
-    el.textContent = text;
-    el.className = "status" + (kind ? " " + kind : "");
-  }
-
-  function sampleSchema() {
-    return [
-      "id:int:required",
-      "full_name:string:required",
-      "email:string",
-      "signup_date:date",
-      "is_active:bool"
-    ].join("\n");
-  }
-
-  function sampleCsv() {
-    return [
-      "user_id,name,mail,joined,active",
-      "1,Ada Lovelace,ada@example.com,2023-01-04,true",
-      "2,Grace Hopper,grace@example.com,2022-11-19,false",
-      "3,Alan Turing,alan@example.com,2021-06-23,true"
-    ].join("\n");
-  }
-
-  function parseInputs() {
-    var schemaRes = L.parseSchema($("schema-input").value);
-    var csvRes = L.parseCsv($("csv-input").value);
-    var status = $("parse-status");
-
-    if (schemaRes.columns.length === 0) {
-      setStatus(status, "Target schema has no columns.", "err");
-      return;
-    }
-    if (csvRes.headers.length === 0) {
-      setStatus(status, "Source CSV has no header row.", "err");
-      return;
-    }
-
-    state.targetColumns = schemaRes.columns;
-    state.sourceHeaders = csvRes.headers;
-    state.sourceRows = csvRes.rows;
-    state.mapping = {};
-
-    var msg = "Parsed " + schemaRes.columns.length + " target column(s) and " + csvRes.rows.length + " source row(s).";
-    if (schemaRes.errors.length) {
-      msg += " Schema warnings: " + schemaRes.errors.join("; ");
-      setStatus(status, msg, "err");
-    } else {
-      setStatus(status, msg, "ok");
-    }
-
-    $("mapping-panel").hidden = false;
-    $("preview-panel").hidden = false;
-    $("export-panel").hidden = false;
-    renderMapping();
-    renderPreview();
-  }
-
-  function sampleFor(header) {
-    var idx = state.sourceHeaders.indexOf(header);
-    if (idx === -1) { return ""; }
-    for (var r = 0; r < state.sourceRows.length; r++) {
-      var v = state.sourceRows[r][idx];
-      if (v !== undefined && String(v).trim() !== "") { return String(v); }
-    }
-    return "";
-  }
-
-  function renderMapping() {
-    var srcList = $("source-list");
-    srcList.innerHTML = "";
-    state.sourceHeaders.forEach(function (h) {
-      var li = document.createElement("li");
-      li.className = "chip";
-      li.draggable = true;
-      li.dataset.source = h;
-      var name = document.createElement("span");
-      name.textContent = h;
-      var sample = document.createElement("span");
-      sample.className = "sample";
-      sample.textContent = sampleFor(h);
-      li.appendChild(name);
-      li.appendChild(sample);
-      li.addEventListener("dragstart", function (e) {
-        e.dataTransfer.setData("text/plain", h);
-        e.dataTransfer.effectAllowed = "copy";
-        li.classList.add("dragging");
-      });
-      li.addEventListener("dragend", function () { li.classList.remove("dragging"); });
-      srcList.appendChild(li);
-    });
-
-    var tgtList = $("target-list");
-    tgtList.innerHTML = "";
-    state.targetColumns.forEach(function (t) {
-      var li = document.createElement("li");
-      li.className = "target" + (state.mapping[t.name] ? " mapped" : "");
-      li.dataset.target = t.name;
-
-      var left = document.createElement("span");
-      var label = t.name + " : " + t.type + (t.required ? " *" : "");
-      left.textContent = label;
-
-      var right = document.createElement("span");
-      if (state.mapping[t.name]) {
-        right.className = "mapped-src";
-        right.textContent = "\u2190 " + state.mapping[t.name];
-        var unmap = document.createElement("button");
-        unmap.type = "button";
-        unmap.className = "unmap";
-        unmap.textContent = "\u00d7";
-        unmap.title = "Unmap";
-        unmap.addEventListener("click", function (e) {
-          e.stopPropagation();
-          delete state.mapping[t.name];
-          renderMapping();
-          renderPreview();
-        });
-        right.appendChild(unmap);
-      } else {
-        right.className = "meta";
-        right.textContent = "drop here";
-      }
-
-      li.appendChild(left);
-      li.appendChild(right);
-
-      li.addEventListener("dragover", function (e) {
-        e.preventDefault();
-        e.dataTransfer.dropEffect = "copy";
-        li.classList.add("dragover");
-      });
-      li.addEventListener("dragleave", function () { li.classList.remove("dragover"); });
-      li.addEventListener("drop", function (e) {
-        e.preventDefault();
-        li.classList.remove("dragover");
-        var src = e.dataTransfer.getData("text/plain");
-        if (!src) { return; }
-        state.mapping[t.name] = src;
-        renderMapping();
-        renderPreview();
-      });
-      tgtList.appendChild(li);
-    });
-  }
-
-  function renderPreview() {
-    var issuesEl = $("issues");
-    issuesEl.innerHTML = "";
-    var issues = L.validateMapping(state.targetColumns, state.sourceHeaders, state.mapping, state.sourceRows);
-    if (issues.length === 0) {
-      var ok = document.createElement("div");
-      ok.className = "issue ok";
-      ok.textContent = "All required columns mapped and types look good.";
-      issuesEl.appendChild(ok);
-    } else {
-      issues.forEach(function (iss) {
-        var d = document.createElement("div");
-        d.className = "issue " + iss.level;
-        d.textContent = iss.message;
-        issuesEl.appendChild(d);
-      });
-    }
-
-    var out = L.buildOutput(state.targetColumns, state.sourceHeaders, state.mapping, state.sourceRows);
-    var table = $("preview-table");
-    var thead = table.querySelector("thead");
-    var tbody = table.querySelector("tbody");
-    thead.innerHTML = "";
-    tbody.innerHTML = "";
-
-    var trh = document.createElement("tr");
-    out.headers.forEach(function (h) {
-      var th = document.createElement("th");
-      th.textContent = h;
-      trh.appendChild(th);
-    });
-    thead.appendChild(trh);
-
-    var limit = Math.min(out.rows.length, 20);
-    for (var r = 0; r < limit; r++) {
-      var tr = document.createElement("tr");
-      out.rows[r].forEach(function (v) {
-        var td = document.createElement("td");
-        if (v === "") { td.className = "empty"; td.textContent = "(blank)"; }
-        else { td.textContent = v; }
-        tr.appendChild(td);
-      });
-      tbody.appendChild(tr);
-    }
-    if (out.rows.length > limit) {
-      var trMore = document.createElement("tr");
-      var tdMore = document.createElement("td");
-      tdMore.colSpan = out.headers.length;
-      tdMore.className = "empty";
-      tdMore.textContent = "\u2026 " + (out.rows.length - limit) + " more row(s) not shown";
-      trMore.appendChild(tdMore);
-      tbody.appendChild(trMore);
-    }
+  function setStatus(el, msg, kind) {
+    el.textContent = msg;
+    el.className = 'status' + (kind ? ' ' + kind : '');
   }
 
   function download(filename, text, mime) {
-    var blob = new Blob([text], { type: mime || "text/plain;charset=utf-8" });
+    var blob = new Blob([text], { type: mime || 'text/plain' });
     var url = URL.createObjectURL(blob);
-    var a = document.createElement("a");
+    var a = document.createElement('a');
     a.href = url;
     a.download = filename;
     document.body.appendChild(a);
@@ -224,68 +30,280 @@
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
   }
 
-  function wire() {
-    $("parse-btn").addEventListener("click", parseInputs);
-
-    $("load-sample").addEventListener("click", function () {
-      $("schema-input").value = sampleSchema();
-      $("csv-input").value = sampleCsv();
-      parseInputs();
-    });
-
-    $("csv-file").addEventListener("change", function (e) {
-      var f = e.target.files && e.target.files[0];
-      if (!f) { return; }
-      var reader = new FileReader();
-      reader.onload = function () {
-        $("csv-input").value = String(reader.result || "");
-        parseInputs();
-      };
-      reader.readAsText(f);
-    });
-
-    $("auto-map").addEventListener("click", function () {
-      state.mapping = L.autoMap(state.targetColumns, state.sourceHeaders);
-      renderMapping();
-      renderPreview();
-    });
-
-    $("clear-map").addEventListener("click", function () {
-      state.mapping = {};
-      renderMapping();
-      renderPreview();
-    });
-
-    $("export-csv").addEventListener("click", function () {
-      var out = L.buildOutput(state.targetColumns, state.sourceHeaders, state.mapping, state.sourceRows);
-      download("remapped.csv", L.toCsv(out.headers, out.rows), "text/csv;charset=utf-8");
-    });
-
-    $("export-profile").addEventListener("click", function () {
-      var profile = L.buildProfile(state.targetColumns, state.mapping);
-      download("mapping-profile.json", JSON.stringify(profile, null, 2), "application/json");
-    });
-
-    $("profile-file").addEventListener("change", function (e) {
-      var f = e.target.files && e.target.files[0];
-      if (!f) { return; }
-      var reader = new FileReader();
-      reader.onload = function () {
-        try {
-          var profile = JSON.parse(String(reader.result || "{}"));
-          state.mapping = L.applyProfile(profile, state.targetColumns, state.sourceHeaders);
-          renderMapping();
-          renderPreview();
-        } catch (err) {
-          setStatus($("parse-status"), "Could not read profile: " + err.message, "err");
-        }
-      };
-      reader.readAsText(f);
+  function renderSourceList() {
+    var ul = $('sourceList');
+    ul.innerHTML = '';
+    if (!state.sourceHeader.length) {
+      var li = document.createElement('li');
+      li.className = 'empty';
+      li.textContent = 'No source columns yet.';
+      ul.appendChild(li);
+      return;
+    }
+    state.sourceHeader.forEach(function (name) {
+      var li = document.createElement('li');
+      li.className = 'draggable';
+      li.draggable = true;
+      li.dataset.source = name;
+      li.textContent = name;
+      li.addEventListener('dragstart', function (e) {
+        e.dataTransfer.setData('text/plain', name);
+        e.dataTransfer.effectAllowed = 'copy';
+      });
+      ul.appendChild(li);
     });
   }
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", wire);
+  function renderTargetList() {
+    var ul = $('targetList');
+    ul.innerHTML = '';
+    if (!state.targetColumns.length) {
+      var li = document.createElement('li');
+      li.className = 'empty';
+      li.textContent = 'No target columns yet.';
+      ul.appendChild(li);
+      return;
+    }
+    var validation = L.validateMapping(state.targetColumns, state.sourceHeader, state.mapping);
+    var unmappedReq = {};
+    validation.unmappedRequired.forEach(function (n) { unmappedReq[n] = true; });
+
+    state.targetColumns.forEach(function (tc) {
+      var li = document.createElement('li');
+      li.className = 'drop-target';
+      li.dataset.target = tc.name;
+      var mapped = state.mapping[tc.name];
+      if (mapped) li.classList.add('mapped');
+      if (unmappedReq[tc.name]) li.classList.add('required-unmapped');
+
+      var label = document.createElement('strong');
+      label.textContent = tc.name;
+      li.appendChild(label);
+
+      var tag = document.createElement('span');
+      tag.className = 'tag';
+      tag.textContent = tc.type + (tc.required ? ' · required' : '');
+      li.appendChild(tag);
+
+      if (mapped) {
+        var from = document.createElement('div');
+        from.className = 'mapped-from';
+        from.textContent = '← ' + mapped;
+        li.appendChild(from);
+      }
+
+      li.addEventListener('dragover', function (e) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        li.classList.add('drop-hover');
+      });
+      li.addEventListener('dragleave', function () { li.classList.remove('drop-hover'); });
+      li.addEventListener('drop', function (e) {
+        e.preventDefault();
+        li.classList.remove('drop-hover');
+        var src = e.dataTransfer.getData('text/plain');
+        if (!src) return;
+        state.mapping[tc.name] = src;
+        renderTargetList();
+        renderIssues();
+      });
+      li.addEventListener('click', function () {
+        if (state.mapping[tc.name]) {
+          delete state.mapping[tc.name];
+          renderTargetList();
+          renderIssues();
+        }
+      });
+      ul.appendChild(li);
+    });
+  }
+
+  function renderIssues() {
+    var box = $('issues');
+    box.innerHTML = '';
+    if (!state.targetColumns.length) return;
+    var v = L.validateMapping(state.targetColumns, state.sourceHeader, state.mapping);
+    if (!v.issues.length) {
+      var ok = document.createElement('div');
+      ok.className = 'issue ok';
+      ok.textContent = 'All target columns mapped.';
+      box.appendChild(ok);
+      return;
+    }
+    v.issues.forEach(function (iss) {
+      var d = document.createElement('div');
+      d.className = 'issue ' + iss.level;
+      d.textContent = (iss.level === 'err' ? '✖ ' : '⚠ ') + iss.message;
+      box.appendChild(d);
+    });
+  }
+
+  function renderPreview() {
+    var wrap = $('previewWrap');
+    wrap.innerHTML = '';
+    if (!state.targetColumns.length || !state.sourceHeader.length) {
+      var p = document.createElement('p');
+      p.className = 'empty';
+      p.textContent = 'Parse a schema and a CSV to see a preview.';
+      wrap.appendChild(p);
+      return;
+    }
+    var result = L.transform(state.targetColumns, state.sourceHeader, state.mapping, state.sourceRows);
+    state.lastPreview = result;
+
+    var table = document.createElement('table');
+    table.className = 'preview';
+    var thead = document.createElement('thead');
+    var htr = document.createElement('tr');
+    result.header.forEach(function (h) {
+      var th = document.createElement('th');
+      th.textContent = h;
+      htr.appendChild(th);
+    });
+    thead.appendChild(htr);
+    table.appendChild(thead);
+
+    var tbody = document.createElement('tbody');
+    var badCells = {};
+    result.typeErrors.forEach(function (te) {
+      badCells[te.row + ':' + te.column] = true;
+    });
+    var limit = Math.min(result.rows.length, 50);
+    for (var r = 0; r < limit; r++) {
+      var tr = document.createElement('tr');
+      for (var c = 0; c < result.header.length; c++) {
+        var td = document.createElement('td');
+        td.textContent = result.rows[r][c];
+        if (badCells[(r + 2) + ':' + result.header[c]]) td.classList.add('bad');
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+    wrap.appendChild(table);
+
+    if (result.rows.length > limit) {
+      var more = document.createElement('p');
+      more.className = 'empty';
+      more.textContent = 'Showing first ' + limit + ' of ' + result.rows.length + ' rows.';
+      wrap.appendChild(more);
+    }
+    if (result.typeErrors.length) {
+      var te = document.createElement('div');
+      te.className = 'issues';
+      result.typeErrors.slice(0, 20).forEach(function (e) {
+        var d = document.createElement('div');
+        d.className = 'issue err';
+        d.textContent = 'Row ' + e.row + ', column "' + e.column + '": "' + e.value + '" — ' + e.error;
+        te.appendChild(d);
+      });
+      wrap.appendChild(te);
+    }
+  }
+
+  function parseSchemaFromInput() {
+    var res = L.parseSchema($('schemaInput').value);
+    state.targetColumns = res.columns;
+    // drop mappings to targets that no longer exist
+    var keep = {};
+    res.columns.forEach(function (c) { keep[c.name] = true; });
+    Object.keys(state.mapping).forEach(function (k) { if (!keep[k]) delete state.mapping[k]; });
+    var status = $('schemaStatus');
+    if (res.errors.length) setStatus(status, res.errors.length + ' issue(s): ' + res.errors[0], 'err');
+    else setStatus(status, res.columns.length + ' target column(s) parsed.', 'ok');
+    renderTargetList();
+    renderIssues();
+  }
+
+  function parseCsvFromInput() {
+    var res = L.parseCsv($('csvInput').value);
+    state.sourceHeader = res.header;
+    state.sourceRows = res.rows;
+    // drop mappings to sources that no longer exist
+    Object.keys(state.mapping).forEach(function (k) {
+      if (res.header.indexOf(state.mapping[k]) === -1) delete state.mapping[k];
+    });
+    var status = $('csvStatus');
+    if (res.errors.length) setStatus(status, res.errors.length + ' issue(s): ' + res.errors[0], 'err');
+    else setStatus(status, res.header.length + ' column(s), ' + res.rows.length + ' row(s).', 'ok');
+    renderSourceList();
+    renderTargetList();
+    renderIssues();
+  }
+
+  function wire() {
+    $('parseSchemaBtn').addEventListener('click', parseSchemaFromInput);
+    $('parseCsvBtn').addEventListener('click', parseCsvFromInput);
+
+    $('csvFile').addEventListener('change', function (e) {
+      var file = e.target.files && e.target.files[0];
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        $('csvInput').value = String(reader.result || '');
+        parseCsvFromInput();
+      };
+      reader.readAsText(file);
+    });
+
+    $('autoMapBtn').addEventListener('click', function () {
+      if (!state.targetColumns.length || !state.sourceHeader.length) return;
+      state.mapping = L.autoMap(state.targetColumns, state.sourceHeader);
+      renderTargetList();
+      renderIssues();
+    });
+
+    $('clearMapBtn').addEventListener('click', function () {
+      state.mapping = {};
+      renderTargetList();
+      renderIssues();
+    });
+
+    $('saveProfileBtn').addEventListener('click', function () {
+      if (!state.targetColumns.length) return;
+      var profile = L.buildProfile(state.targetColumns, state.mapping);
+      download('mapping-profile.json', JSON.stringify(profile, null, 2), 'application/json');
+    });
+
+    $('profileFile').addEventListener('change', function (e) {
+      var file = e.target.files && e.target.files[0];
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        var parsed = L.parseProfile(String(reader.result || ''));
+        if (parsed.error) {
+          setStatus($('schemaStatus'), parsed.error, 'err');
+          return;
+        }
+        state.targetColumns = parsed.profile.targets.map(function (t) {
+          return { name: t.name, type: t.type || 'string', required: !!t.required };
+        });
+        state.mapping = {};
+        Object.keys(parsed.profile.mapping).forEach(function (k) {
+          state.mapping[k] = parsed.profile.mapping[k];
+        });
+        $('schemaInput').value = state.targetColumns.map(function (c) {
+          return c.name + ':' + c.type + (c.required ? ':required' : '');
+        }).join('\n');
+        setStatus($('schemaStatus'), 'Profile loaded: ' + state.targetColumns.length + ' target(s).', 'ok');
+        renderTargetList();
+        renderIssues();
+      };
+      reader.readAsText(file);
+    });
+
+    $('previewBtn').addEventListener('click', renderPreview);
+
+    $('exportCsvBtn').addEventListener('click', function () {
+      if (!state.targetColumns.length) return;
+      var result = L.transform(state.targetColumns, state.sourceHeader, state.mapping, state.sourceRows);
+      var csv = L.toCsv(result.header, result.rows);
+      download('remapped.csv', csv, 'text/csv');
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', wire);
   } else {
     wire();
   }
